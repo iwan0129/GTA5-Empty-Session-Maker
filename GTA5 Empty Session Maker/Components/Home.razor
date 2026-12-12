@@ -1,0 +1,315 @@
+@page "/"
+
+<PageTitle>GTA5 Empty Session Maker</PageTitle>
+
+<main class="app-shell">
+    <header class="topbar">
+        <img class="brand-mark" src="icon.png" alt="" />
+        <h1>GTA5 Empty Session Maker</h1>
+        <span class="game-badge @(gameFound ? "found" : "")">
+            <i></i>
+            @(gameFound ? $"GTA5.exe running — PID {gameInfo.ProcessId}" : "GTA5.exe not detected")
+        </span>
+    </header>
+
+    <section class="workspace">
+        <div class="card settings-card">
+            <div class="card-heading">
+                <div>
+                    <p class="eyebrow">SESSION CONTROL</p>
+                    <h2>Empty session settings</h2>
+                </div>
+            </div>
+
+            <label class="field-label" for="suspend-seconds">Suspend duration <span>@suspendSeconds @(suspendSeconds == 1 ? "second" : "seconds")</span></label>
+            <div class="length-control">
+                <input class="length-slider" type="range" min="@GameSessionController.MinSuspendSeconds" max="@GameSessionController.MaxSuspendSeconds" step="1"
+                       aria-label="Suspend duration slider" @bind="suspendSeconds" @bind:event="oninput" @bind:after="PersistSuspendSecondsAsync" />
+                <input id="suspend-seconds" class="number-input length-number" type="number"
+                       min="@GameSessionController.MinSuspendSeconds" max="@GameSessionController.MaxSuspendSeconds"
+                       @bind="suspendSeconds" @bind:after="PersistSuspendSecondsAsync" />
+            </div>
+            <p class="helper-text">
+                The game's main thread is frozen for this long. The default of @GameSessionController.DefaultSuspendSeconds
+                seconds matches the original tool's behaviour.
+            </p>
+
+            <label class="field-label" for="hotkey">Global hotkey</label>
+            <input id="hotkey" class="hotkey-input" type="text" readonly
+                   value="@HotkeyDisplayValue"
+                   title="Click, then press the shortcut you want to use"
+                   @onfocus="BeginHotkeyCapture"
+                   @onblur="EndHotkeyCapture"
+                   @onkeydown="CaptureHotkeyAsync"
+                   @onkeydown:preventDefault="true"
+                   @onkeydown:stopPropagation="true" />
+            <p class="helper-text">
+                @if (!string.IsNullOrEmpty(Hotkeys.Status))
+                {
+                    <span class="status-message error" role="status">@Hotkeys.Status</span>
+                }
+                else
+                {
+                    <span>Click the field, then press the combination (e.g. <strong>Ctrl+Alt+E</strong>).
+                        It is saved automatically and works while the app is minimized.
+                        Press <strong>Escape</strong> to cancel, <strong>Tab</strong> to keep the current value.</span>
+                }
+            </p>
+
+            <div class="divider"></div>
+
+            <div class="options-heading">
+                <div>
+                    <h3>How it works</h3>
+                    <p>Nothing is injected or modified — the app only pauses a Windows thread.</p>
+                </div>
+            </div>
+
+            <ol class="steps">
+                <li>Start GTA5 and enter an online session.</li>
+                <li>Keep the game window in the foreground (do not alt-tab away).</li>
+                <li>Press <strong>Empty session now</strong> — the game thread is suspended for the configured duration, then resumed.</li>
+                <li>After the game reloads, the session you land in is usually empty.</li>
+            </ol>
+        </div>
+
+        <aside class="card result-card">
+            <div class="result-heading">
+                <div>
+                    <p class="eyebrow">EMPTY SESSION</p>
+                    <h2>@(isBusy ? "Freezing game thread…" : gameFound ? "Ready" : "Waiting for the game")</h2>
+                </div>
+                <span class="result-icon @(gameFound ? "active" : "")" aria-hidden="true">@(gameFound ? "✓" : "…")</span>
+            </div>
+
+            <div class="status-panel">
+                <p class="status-line">
+                    <span class="status-dot @(gameFound ? "ok" : "")"></span>
+                    @(gameFound
+                        ? $"GTA5.exe detected — process ID {gameInfo.ProcessId}, thread ID {gameInfo.ThreadId}."
+                        : "GTA5.exe was not found. The status updates automatically once the game starts.")
+                </p>
+                @if (!string.IsNullOrEmpty(statusMessage))
+                {
+                    <p class="status-message @(statusIsError ? "error" : "")" role="status">@statusMessage</p>
+                }
+            </div>
+
+            <div class="result-actions">
+                <button class="primary-button" disabled="@(isBusy || !gameFound)" @onclick="EmptySessionNow">
+                    <span aria-hidden="true">❚❚</span> Empty session now
+                </button>
+                <button class="secondary-button" disabled="@isBusy" @onclick="RecheckStatus">
+                    <span aria-hidden="true">⟳</span> Recheck status
+                </button>
+            </div>
+
+            <p class="privacy-note"><span aria-hidden="true">◈</span> Everything runs locally. The app never connects to the game or to Rockstar services.</p>
+            @if (!string.IsNullOrEmpty(hotkeyHint))
+            {
+                <p class="privacy-note"><span aria-hidden="true">⌨</span> @hotkeyHint</p>
+            }
+        </aside>
+    </section>
+</main>
+
+@implements IDisposable
+
+@code {
+    [Inject] private AppSettingsService Settings { get; set; } = default!;
+    [Inject] private HotkeyBridge Hotkeys { get; set; } = default!;
+
+    private readonly GameSessionController controller = new();
+    private System.Threading.Timer? statusTimer;
+
+    private GameProcessInfo gameInfo;
+    private bool gameFound;
+    private bool isBusy;
+    private int suspendSeconds = GameSessionController.DefaultSuspendSeconds;
+    private string? statusMessage;
+    private bool statusIsError;
+    private string? hotkeyHint;
+    private bool isCapturingHotkey;
+
+    private string HotkeyDisplayValue => isCapturingHotkey
+        ? "Press keys…"
+        : string.IsNullOrWhiteSpace(Settings.Current.Hotkey)
+            ? "None"
+            : Settings.Current.Hotkey;
+
+    protected override Task OnInitializedAsync()
+    {
+        RecheckStatus();
+        suspendSeconds = Settings.Current.SuspendSeconds;
+
+        Settings.SettingsChanged += OnSettingsChanged;
+        Hotkeys.StatusChanged += OnHotkeyStatusChanged;
+        Hotkeys.EmptySessionRequested += OnEmptySessionRequested;
+
+        statusTimer = new System.Threading.Timer(_ => System.Windows.Application.Current?.Dispatcher.InvokeAsync(RecheckStatus),
+            null, System.Threading.Timeout.Infinite, StatusPollIntervalMs);
+        statusTimer.Change(StatusPollIntervalMs, StatusPollIntervalMs);
+
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        statusTimer?.Dispose();
+        Settings.SettingsChanged -= OnSettingsChanged;
+        Hotkeys.StatusChanged -= OnHotkeyStatusChanged;
+        Hotkeys.EmptySessionRequested -= OnEmptySessionRequested;
+    }
+
+    private const int StatusPollIntervalMs = 2000;
+
+    private void OnSettingsChanged(object? sender, EventArgs e) =>
+        System.Windows.Application.Current?.Dispatcher.Invoke(() => StateHasChanged());
+
+    private void OnHotkeyStatusChanged(object? sender, EventArgs e) =>
+        System.Windows.Application.Current?.Dispatcher.Invoke(() => StateHasChanged());
+
+    private void OnEmptySessionRequested(object? sender, EventArgs e) =>
+        System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
+        {
+            RestoreFromTray();
+            await EmptySessionNow();
+        });
+
+    private void RestoreFromTray()
+    {
+        System.Windows.Window? window = System.Windows.Application.Current?.MainWindow;
+        if (window is { IsVisible: false })
+        {
+            window.Show();
+            window.Activate();
+        }
+    }
+
+    private void RecheckStatus()
+    {
+        gameFound = controller.TryFindGameProcess(GameSessionController.DefaultGameProcessName, out GameProcessInfo found);
+
+        if (gameFound)
+        {
+            gameInfo = found;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task EmptySessionNow()
+    {
+        if (isBusy || !gameFound)
+        {
+            return;
+        }
+
+        try
+        {
+            GameSessionController.ValidateSuspendDuration(suspendSeconds);
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            SetStatus(exception.Message, isError: true);
+            return;
+        }
+
+        GameProcessInfo target = gameInfo;
+        int seconds = suspendSeconds;
+
+        isBusy = true;
+        SetStatus(null, isError: false);
+        StateHasChanged();
+
+        try
+        {
+            await Task.Run(() => controller.SuspendGameThread(target, seconds));
+
+            string unit = seconds == 1 ? "second" : "seconds";
+            SetStatus($"Game thread suspended for {seconds} {unit}, then resumed.", isError: false);
+        }
+        catch (InvalidOperationException exception)
+        {
+            SetStatus(exception.Message, isError: true);
+        }
+        finally
+        {
+            isBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SetStatus(string? message, bool isError)
+    {
+        statusMessage = message;
+        statusIsError = isError;
+    }
+
+    private async Task PersistSuspendSecondsAsync()
+    {
+        try
+        {
+            GameSessionController.ValidateSuspendDuration(suspendSeconds);
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            SetStatus(exception.Message, isError: true);
+            return;
+        }
+
+        SetStatus(null, isError: false);
+        await Settings.UpdateAsync(settings => settings.SuspendSeconds = suspendSeconds);
+    }
+
+    private void BeginHotkeyCapture()
+    {
+        if (isCapturingHotkey)
+        {
+            return;
+        }
+
+        isCapturingHotkey = true;
+        hotkeyHint = null;
+        Hotkeys.SetCaptureActive(true);
+        StateHasChanged();
+    }
+
+    private void EndHotkeyCapture()
+    {
+        if (!isCapturingHotkey)
+        {
+            return;
+        }
+
+        isCapturingHotkey = false;
+        Hotkeys.SetCaptureActive(false);
+        StateHasChanged();
+    }
+
+    private async Task CaptureHotkeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Code is "Escape" or "Tab")
+        {
+            EndHotkeyCapture();
+            return;
+        }
+
+        if (args.Code is "ControlLeft" or "ControlRight" or "AltLeft" or "AltRight"
+            or "ShiftLeft" or "ShiftRight" or "MetaLeft" or "MetaRight")
+        {
+            return;
+        }
+
+        if (!GlobalHotkey.TryFormat(args.Code, args.Key, args.CtrlKey, args.AltKey, args.ShiftKey, args.MetaKey, out string shortcut))
+        {
+            hotkeyHint = $"Could not interpret the key \"{args.Key}\". Try a letter, number or function key.";
+            StateHasChanged();
+            return;
+        }
+
+        await Settings.UpdateAsync(settings => settings.Hotkey = shortcut);
+        hotkeyHint = $"Global hotkey set to {shortcut} and saved.";
+        StateHasChanged();
+    }
+}

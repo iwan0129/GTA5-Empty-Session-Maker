@@ -1,130 +1,160 @@
-[![commit-activity]][commit-url]
-![repo-size]
-![downloads-shield]
-![followers]
-[![paypal-donate]][paypal-url]
-[![forks-shield]][forks-url]
-[![stars-shield]][stars-url]
-[![issues-shield]][issues-url]
-[![license-shield]][license-url]
+# GTA5 Empty Session Maker
 
-
-<!-- PROJECT LOGO -->
-<br />
 <p align="center">
-  <!--
-  <a href="https://github.com/iwan0129/GTA5-Empty-Session-Maker">
-    <img src="images/logo.png" alt="Logo" width="80" height="80">
-  </a>
-  -->
-  
-  <h3 align="center">GTA5 Empty Session Maker</h3>
-
-  <p align="center">
-    Program That Makes GTA5 Online Empty Session
-    <br />
-    <a href="https://github.com/iwan0129/GTA5-Empty-Session-Maker"><strong>Explore the docs »</strong></a>
-    <br />
-    <br />
-    <a href="https://github.com/iwan0129/GTA5-Empty-Session-Maker">View Demo</a>
-    ·
-    <a href="https://github.com/iwan0129/GTA5-Empty-Session-Maker/issues">Report Bug</a>
-    ·
-    <a href="https://github.com/iwan0129/GTA5-Empty-Session-Maker/issues">Request Feature</a>
-  </p>
+  <img src="GTA5%20Empty%20Session%20Maker/Resources/GTA5EmptySessionMaker.png" alt="GTA5 Empty Session Maker icon" width="144">
 </p>
 
+<p align="center">
+  <strong>Empty a GTA 5 online session from a native Windows app</strong><br>
+  Suspend the game process on demand with a native WPF shell and a Blazor interface hosted in WebView2.
+</p>
 
-## Table of Contents
+<p align="center">
+  <a href="https://github.com/iwan0129/GTA5-Empty-Session-Maker/actions/workflows/ci.yml">
+    <img src="https://github.com/iwan0129/GTA5-Empty-Session-Maker/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI">
+  </a>
+  &nbsp; Windows 10 1809+ &nbsp; .NET 10
+</p>
 
-* [About the Project](#about-the-project)
-  * [Built With](#built-with)
-* [Getting Started](#getting-started)
-  <!--* [Prerequisites](#prerequisites)-->
-  * [Installation](#installation)
-* [Usage](#usage)
-* [Roadmap](#roadmap)
-* [Contributing](#contributing)
-* [License](#license)
-* [Contact](#contact)
-* [Acknowledgements](#acknowledgements)
+GTA5 Empty Session Maker briefly suspends the main thread of the running GTA 5 process so the online session empties out: other players drop and the session list refreshes when the game resumes. Everything happens locally on your device; the app communicates with nothing external.
 
-## About The Project
+---
 
-![Screenshot]
+## Contents
 
-### Built With
-C# 9.0<br>
-.NET Framework 4.5
+- [Quick start](#quick-start)
+- [App preview](#app-preview)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Solution structure](#solution-structure)
+- [Requirements and dependencies](#requirements-and-dependencies)
+- [Configuration](#configuration)
+- [Build and run](#build-and-run)
+- [Tests and continuous integration](#tests-and-continuous-integration)
+- [Notes](#notes)
+- [Current limitations](#current-limitations)
+- [Codebase guide](#codebase-guide)
 
-## Getting Started
+## Quick start
 
-### Prerequisites
-* .NET Framework 4.5 or Higher
+You need Windows 10 version 1809 or later, the .NET 10 SDK, and the Microsoft Edge WebView2 Runtime.
 
-### Installation
+From the repository root, restore and run the app:
 
-Clone the repo
-```sh
-git clone https://github.com/iwan0129/GTA5-Empty-Session-Maker.git
+```powershell
+dotnet restore "GTA5 Empty Session Maker.slnx"
+dotnet run --project "GTA5 Empty Session Maker\GTA5 Empty Session Maker.csproj"
 ```
 
-## Usage
+Then start GTA 5 and join a public online session. When the app shows the game as running, press **Empty session now** and wait for the chosen duration.
 
-Start the program.<br>
-Start GTA5 and enter public online lobby.<br>
-After you load the lobby press enter and wait for 10 seconds.<br>
-After the empty session is made you can close the program<br>
+## App preview
 
-## Note
+<p align="center">
+  <img src="Images/Screenshot.png" alt="GTA5 Empty Session Maker showing game status and the empty-session action" width="1000">
+</p>
 
-If you want to change the time for which the game thread is frozen look at `private const int SuspendTime` in [Program.cs]
+## Features
 
-## Roadmap
+- Detect whether the GTA 5 process is running and report it with a live status badge.
+- Suspend the game's process thread for a configurable duration between 1 and 60 seconds (default 10).
+- Set the suspend duration with a slider or an exact numeric input.
+- Bind a global hotkey (default `Ctrl+Alt+E`) to empty the session; it works while the app is minimized and is saved automatically.
+- Persist settings (suspend duration and hotkey) as JSON under `%APPDATA%\GTA5-Empty-Session-Maker\config.json`.
+- Recheck the game status on demand.
+- Minimize the window to the system tray; double-click the tray icon or choose **Open GTA5 Empty Session Maker** to restore it. Launching the app again brings the existing instance forward instead of opening a duplicate.
+- Use a custom dark title bar, a generated app icon, and a responsive Blazor interface.
 
-See the [open issues](https://github.com/iwan0129/GTA5-Empty-Session-Maker/issues) for a list of proposed features (and known issues).
+## Architecture
 
-## Contributing
+The WPF application hosts a Blazor WebView2 component. Process detection and thread suspension run in C# using the Windows Toolhelp32 snapshot APIs; the browser UI handles status display and the empty-session action.
 
-Contributions are what make the open source community such an amazing place to be learn, inspire, and create. Any contributions you make are **greatly appreciated**.
+```mermaid
+flowchart LR
+    User --> Window["WPF MainWindow"]
+    Window --> WebView["BlazorWebView / WebView2"]
+    WebView --> Home["Blazor Home component"]
+    Home --> Controller["GameSessionController"]
+    Home --> Settings["AppSettingsService"]
+    Settings --> Store["%APPDATA% config.json"]
+    Window --> Hotkey["RegisterHotKey / WM_HOTKEY"]
+    Hotkey --> Bridge["HotkeyBridge"]
+    Bridge --> Home
+    Controller --> Utilities["ProcessUtilities"]
+    Utilities --> Native["NativeMethods / kernel32"]
+    Native --> Snapshot["CreateToolhelp32Snapshot"]
+```
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+## Solution structure
+
+| Area | Files | Responsibility |
+|---|---|---|
+| WPF host | `GTA5 Empty Session Maker/App.xaml`, `MainWindow.xaml`, and their code-behind files | Register WebView services, host the Blazor component, provide the native window and title bar, and manage the system tray icon. |
+| Blazor UI | `GTA5 Empty Session Maker/Components/Home.razor` | Show game status, configure the suspend duration, and trigger the empty-session action. |
+| Service | `GTA5 Empty Session Maker/Services/GameSessionController.cs` | Find the game process, suspend its thread for the configured duration, and validate durations. |
+| Settings | `GTA5 Empty Session Maker/Services/AppSettings.cs`, `AppSettingsService.cs` | Model and persist the suspend duration and global hotkey as JSON under `%APPDATA%`. |
+| Hotkey | `GTA5 Empty Session Maker/Services/GlobalHotkey.cs`, `HotkeyBridge.cs` | Parse and format global shortcut strings; bridge hotkey registration between the WPF window and the Blazor UI. |
+| Native interop | `GTA5 Empty Session Maker/NativeMethods.cs`, `Utilities/ProcessUtilities.cs` | Declare the kernel32 imports and enumerate processes and threads via Toolhelp32 snapshots. |
+| Web assets | `GTA5 Empty Session Maker/wwwroot/` | Provide the WebView host page, styling, and in-app icon. |
+| App resources | `GTA5 Empty Session Maker/Resources/` | Supply the Windows executable/window icon and its PNG artwork. |
+| Documentation | `Images/Screenshot.png`, `docs/codebase.md` | Show the current app interface and describe its architecture. |
+| Tests | `GTA5 Empty Session Maker.Tests/` | Verify duration validation and process lookup behavior. |
+| CI | `.github/workflows/ci.yml`, `.github/workflows/codeql-analysis.yml` | Build and test on Windows; analyze C# with CodeQL. |
+| Solution | `GTA5 Empty Session Maker.slnx` | Include the desktop app and test project. |
+
+## Requirements and dependencies
+
+- Windows 10 version 1809 or later.
+- .NET 10 SDK and Windows Desktop runtime.
+- Microsoft Edge WebView2 Runtime.
+- `Microsoft.AspNetCore.Components.WebView.WindowsForms` hosts Blazor in the WPF window.
+- `MSTest.Sdk` provides the Windows-targeted unit test runner.
+
+## Configuration
+
+Settings are persisted as JSON under `%APPDATA%\GTA5-Empty-Session-Maker\config.json` and survive restarts:
+
+- `SuspendSeconds` — how long the game thread is suspended when emptying a session (1–60, default 10).
+- `Hotkey` — the global shortcut that empties the session (default `Ctrl+Alt+E`). Empty or invalid values leave the hotkey unregistered.
+
+The suspend duration is limited to 1–60 seconds in both the UI and the controller, so callers outside the UI cannot suspend the game for an invalid length. WebView2 stores its runtime data under `%LOCALAPPDATA%\GTA5 Empty Session Maker\WebView2`.
+
+## Build and run
+
+From the repository root:
+
+```powershell
+dotnet restore "GTA5 Empty Session Maker.slnx"
+dotnet build "GTA5 Empty Session Maker.slnx" --configuration Release --no-restore
+dotnet run --project "GTA5 Empty Session Maker\GTA5 Empty Session Maker.csproj"
+```
+
+Open `GTA5 Empty Session Maker.slnx` in Visual Studio 2022 or newer to work with the solution.
+
+## Tests and continuous integration
+
+Run the unit tests with:
+
+```powershell
+dotnet test "GTA5 Empty Session Maker.slnx" --configuration Release
+```
+
+The Windows CI workflow restores, builds, and tests the solution on pushes to `master` and pull requests. CodeQL separately analyzes the C# project.
+
+## Notes
+
+- The app looks for the process named `GTA5.exe`. The Enhanced Edition uses the same executable name.
+- Suspending the process freezes the entire game; the session empties because other players' connections drop while the process is suspended.
+- The app must run with the same privileges as the game; if the game runs elevated, run the app elevated too.
+
+## Current limitations
+
+- There is no scheduled or repeated empty-session mode.
+
+## Codebase guide
+
+For the UI host, suspension flow, project layout, and test guidance, see the [codebase guide](docs/codebase.md).
 
 ## License
 
 Distributed under the GPL-3.0 License. See `LICENSE` for more information.
-
-## Contact
-
-uzunow0129@gmail.com
-
-## Acknowledgements
-* [Img Shields](https://shields.io)
-* [Choose an Open Source License](https://choosealicense.com)
-* [GitHub Pages](https://pages.github.com)
-
-
-[contributors-shield]: https://img.shields.io/github/contributors/iwan0129/GTA5-Empty-Session-Maker.svg?style=for-the-badge
-[contributors-url]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/iwan0129/GTA5-Empty-Session-Maker.svg?style=for-the-badge
-[forks-url]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/network/members
-[stars-shield]: https://img.shields.io/github/stars/iwan0129/GTA5-Empty-Session-Maker.svg?style=for-the-badge
-[stars-url]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/stargazers
-[issues-shield]: https://img.shields.io/github/issues/iwan0129/GTA5-Empty-Session-Maker.svg?style=for-the-badge
-[issues-url]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/issues
-[license-shield]: https://img.shields.io/github/license/iwan0129/GTA5-Empty-Session-Maker.svg?style=for-the-badge
-[license-url]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/blob/master/LICENSE
-[product-screenshot]: images/screenshot.png
-[repo-size]: https://img.shields.io/github/repo-size/iwan0129/GTA5-Empty-Session-Maker.svg?label=repository%20size&style=for-the-badge
-[commit-activity]: https://img.shields.io/github/commit-activity/m/iwan0129/GTA5-Empty-Session-Maker.svg?style=for-the-badge
-[commit-url]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/commits/master
-[followers]: https://img.shields.io/github/followers/iwan0129?style=for-the-badge
-[paypal-url]: https://paypal.me/iwan0129?locale.x=en_US
-[paypal-donate]: https://img.shields.io/badge/donate-PayPal-104098.svg?style=for-the-badge&logo=PayPal
-[Program.cs]: https://github.com/iwan0129/GTA5-Empty-Session-Maker/blob/master/GTA5%20Empty%20Session%20Maker/Program.cs
-[downloads-shield]: https://img.shields.io/github/downloads/iwan0129/GTA5-Empty-Session-Maker/total.svg?style=for-the-badge
-[Screenshot]: Images/Screenshot.png

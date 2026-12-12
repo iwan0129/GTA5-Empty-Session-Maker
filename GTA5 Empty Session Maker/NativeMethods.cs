@@ -22,18 +22,6 @@ namespace GTA5_Empty_Session_Maker
         ALL_ACCESS = CREATE_PROCESS | CREATE_THREAD | DUP_HANDLE | QUERY_INFORMATION | QUERY_LIMITED_INFORMATION | SET_INFORMATION | SET_QUOTA | SUSPEND_RESUME | TERMINATE | VM_OPERATION | VM_READ | VM_WRITE | SYNCHRONIZE
     }
 
-    internal enum PROCESSPRIORITY : int
-    {
-        NORMAL = 0x00000020,
-        IDLE = 0x00000040,
-        HIGH = 0x00000080,
-        REALTIME = 0x00000100,
-        BELOW_NORMAL = 0x00004000,
-        ABOVE_NORMAL = 0x00008000,
-        BACKGROUND_BEGIN = 0x00100000,
-        BACKGROUND_END = 0x00200000
-    }
-
     [Flags]
     internal enum TH32CS : uint
     {
@@ -89,21 +77,6 @@ namespace GTA5_Empty_Session_Maker
             this.dwSize = dwSize;
         }
 
-        public override bool Equals(object obj)
-        {
-            return base.Equals(obj);
-        }
-
-        public override int GetHashCode()
-        {
-            return base.GetHashCode();
-        }
-
-        public override string ToString()
-        {
-            return base.ToString();
-        }
-
         public static bool operator ==(PROCESSENTRY32 pEntry, PROCESSENTRY32 _pEntry)
         {
             return pEntry.szExeFile == _pEntry.szExeFile
@@ -132,21 +105,6 @@ namespace GTA5_Empty_Session_Maker
         public THREADENTRY32(uint dwSize) : this()
         {
             this.dwSize = dwSize;
-        }
-
-        public override bool Equals(object obj)
-        {
-            return base.Equals(obj);
-        }
-
-        public override int GetHashCode()
-        {
-            return base.GetHashCode();
-        }
-
-        public override string ToString()
-        {
-            return base.ToString();
         }
 
         public static bool operator ==(THREADENTRY32 tEntry, THREADENTRY32 _tEntry)
