@@ -36,7 +36,7 @@ public sealed class GlobalHotkeyTests
 
     [TestMethod]
     [DataRow("KeyR", "r", "Ctrl+Alt+R", true, true, false)]
-    [DataRow("KeyY", "z", "Ctrl+Z", true, false, false)]
+    [DataRow("KeyY", "z", "Ctrl+Y", true, false, false)]
     [DataRow("Digit1", "1", "Ctrl+1", true, false, false)]
     [DataRow("ArrowLeft", "ArrowLeft", "Shift+Left", false, false, true)]
     [DataRow("Space", " ", "Alt+Space", false, true, false)]
@@ -78,6 +78,17 @@ public sealed class GlobalHotkeyTests
 
         Assert.IsTrue(formatted);
         Assert.AreEqual("E", shortcut);
+    }
+
+    [TestMethod]
+    public void TryFormat_UsesPhysicalCodeSoNonLatinLayoutsStillProduceLatinShortcut()
+    {
+        // A Bulgarian keyboard reports the Cyrillic character as the event key,
+        // but the shortcut must be derived from the physical code.
+        bool formatted = GlobalHotkey.TryFormat("KeyE", "\u0435", true, false, true, false, out string shortcut);
+
+        Assert.IsTrue(formatted);
+        Assert.AreEqual("Ctrl+Shift+E", shortcut);
     }
 
     [TestMethod]

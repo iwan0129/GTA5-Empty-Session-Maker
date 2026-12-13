@@ -164,9 +164,12 @@ public partial class MainWindow : Window
         }
 
         int error = Marshal.GetLastWin32Error();
-        hotkeys.SetStatus(error == WmHotkey
-            ? "The shortcut is already in use by another application."
-            : $"Could not register the shortcut (Win32 error {error}).");
+        hotkeys.SetStatus(error switch
+        {
+            // ERROR_HOTKEY_ALREADY_REGISTERED is 1409 (0x581) on Windows.
+            1409 => "This shortcut is already in use by another application. Close other copies of the app or choose a different combination (e.g. Ctrl+Alt+E).",
+            _ => $"Could not register the shortcut (Win32 error {error}). Try a different key or modifier combination."
+        });
     }
 
     private void UnregisterHotkeys()

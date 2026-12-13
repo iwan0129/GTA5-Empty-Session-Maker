@@ -95,7 +95,9 @@ internal readonly record struct GlobalHotkey(uint Modifiers, uint VirtualKey)
         {
             keyName = code switch
             {
-                { Length: 4 } when code.StartsWith("Key", StringComparison.Ordinal) => NormalizeKey(key),
+                // Use the physical code, not the character, so the shortcut is
+                // independent of the keyboard layout (e.g. Bulgarian Cyrillic).
+                { Length: 4 } when code.StartsWith("Key", StringComparison.Ordinal) => code[3..],
                 { Length: 6 } when code.StartsWith("Digit", StringComparison.Ordinal) => code[5..],
                 { Length: 7 } when code.StartsWith("Numpad", StringComparison.Ordinal) =>
                     $"NumPad{code[6..]}",
