@@ -62,9 +62,22 @@ public sealed class GlobalHotkeyTests
     }
 
     [TestMethod]
-    public void TryFormat_RejectsKeysWithoutARequiredModifier()
+    public void TryParse_AcceptsSingleKeyWithoutModifier()
     {
-        Assert.IsFalse(GlobalHotkey.TryFormat("KeyR", "r", false, false, false, false, out _));
+        bool parsed = GlobalHotkey.TryParse("E", out GlobalHotkey hotkey);
+
+        Assert.IsTrue(parsed);
+        Assert.AreEqual(GlobalHotkey.NoRepeat, hotkey.Modifiers);
+        Assert.AreEqual(0x45u, hotkey.VirtualKey);
+    }
+
+    [TestMethod]
+    public void TryFormat_AcceptsSingleKeyWithoutModifier()
+    {
+        bool formatted = GlobalHotkey.TryFormat("KeyE", "e", false, false, false, false, out string shortcut);
+
+        Assert.IsTrue(formatted);
+        Assert.AreEqual("E", shortcut);
     }
 
     [TestMethod]
@@ -76,7 +89,6 @@ public sealed class GlobalHotkeyTests
 
     [TestMethod]
     [DataRow("Ctrl")]
-    [DataRow("R")]
     [DataRow("Ctrl+R+F")]
     [DataRow("Ctrl+NotAKey")]
     [DataRow("Ctrl+None")]

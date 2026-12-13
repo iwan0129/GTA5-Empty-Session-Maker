@@ -44,13 +44,13 @@ public sealed class AppSettingsService : IDisposable
     /// <summary>Loads settings from disk, falling back to defaults when missing or invalid.</summary>
     public async Task LoadAsync()
     {
-        await _ioGate.WaitAsync();
+        await _ioGate.WaitAsync().ConfigureAwait(false);
         try
         {
             string json;
             try
             {
-                json = await File.ReadAllTextAsync(_settingsPath);
+                json = await File.ReadAllTextAsync(_settingsPath).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -74,13 +74,13 @@ public sealed class AppSettingsService : IDisposable
     public async Task UpdateAsync(Action<AppSettings> update)
     {
         update(Current);
-        await SaveAsync();
+        await SaveAsync().ConfigureAwait(false);
     }
 
     /// <summary>Persists the given settings to disk and updates <see cref="Current"/>.</summary>
     public async Task SaveAsync(AppSettings settings)
     {
-        await _ioGate.WaitAsync();
+        await _ioGate.WaitAsync().ConfigureAwait(false);
         try
         {
             string? directory = Path.GetDirectoryName(_settingsPath);
@@ -91,7 +91,7 @@ public sealed class AppSettingsService : IDisposable
 
             string json = JsonSerializer.Serialize(settings, JsonOptions);
             string tempPath = _settingsPath + ".tmp";
-            await File.WriteAllTextAsync(tempPath, json);
+            await File.WriteAllTextAsync(tempPath, json).ConfigureAwait(false);
             File.Move(tempPath, _settingsPath, overwrite: true);
 
             Current = settings;

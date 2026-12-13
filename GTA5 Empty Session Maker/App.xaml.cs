@@ -42,10 +42,10 @@ public partial class App : System.Windows.Application
         services.AddSingleton<HotkeyBridge>();
         serviceProvider = services.BuildServiceProvider();
 
-        serviceProvider.GetRequiredService<AppSettingsService>()
-            .LoadAsync()
-            .GetAwaiter()
-            .GetResult();
+        // SensorOverlay pattern: run the blocking load on the thread pool so the
+        // UI thread continuation never deadlocks against itself.
+        Task.Run(() => serviceProvider.GetRequiredService<AppSettingsService>().LoadAsync())
+            .GetAwaiter().GetResult();
 
         MainWindow = new MainWindow();
         MainWindow.Show();

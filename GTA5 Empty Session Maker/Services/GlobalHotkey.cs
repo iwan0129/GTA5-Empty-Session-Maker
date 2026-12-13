@@ -56,7 +56,7 @@ internal readonly record struct GlobalHotkey(uint Modifiers, uint VirtualKey)
             }
         }
 
-        if (key is null || (modifiers & ~NoRepeat) == 0)
+        if (key is null)
         {
             return false;
         }
