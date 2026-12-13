@@ -35,14 +35,11 @@
             </p>
 
             <label class="field-label" for="hotkey">Global hotkey</label>
-            <input id="hotkey" class="hotkey-input" type="text" readonly
+            <input id="hotkey" class="hotkey-input" type="text" readonly autocomplete="off"
                    value="@HotkeyDisplayValue"
-                   title="Click, then press the shortcut you want to use"
                    @onfocus="BeginHotkeyCapture"
                    @onblur="EndHotkeyCapture"
-                   @onkeydown="CaptureHotkeyAsync"
-                   @onkeydown:preventDefault="true"
-                   @onkeydown:stopPropagation="true" />
+                   @onkeydown="CaptureHotkeyAsync" />
             <p class="helper-text">
                 @if (!string.IsNullOrEmpty(Hotkeys.Status))
                 {
@@ -105,19 +102,21 @@
             </div>
 
             <p class="privacy-note"><span aria-hidden="true">◈</span> Everything runs locally. The app never connects to the game or to Rockstar services.</p>
-            @if (!string.IsNullOrEmpty(hotkeyHint))
+            @if (!string.IsNullOrEmpty(_captureStatus))
             {
-                <p class="privacy-note"><span aria-hidden="true">⌨</span> @hotkeyHint</p>
+                <p class="privacy-note"><span aria-hidden="true">⌨</span> @_captureStatus</p>
             }
         </aside>
     </section>
 </main>
 
 @implements IDisposable
+@using Microsoft.JSInterop
 
 @code {
     [Inject] private AppSettingsService Settings { get; set; } = default!;
     [Inject] private HotkeyBridge Hotkeys { get; set; } = default!;
+    [Inject] private IJSRuntime JSRuntime { get; set; } = default!;
 
     private readonly GameSessionController controller = new();
     private System.Threading.Timer? statusTimer;
@@ -128,12 +127,12 @@
     private int suspendSeconds = GameSessionController.DefaultSuspendSeconds;
     private string? statusMessage;
     private bool statusIsError;
-    private string? hotkeyHint;
+    private string _captureStatus = string.Empty;
     private bool isCapturingHotkey;
+    private IJSObjectReference? _hotkeyInputModule;
 
-    private string HotkeyDisplayValue => isCapturingHotkey
-        ? "Press keys…"
-        : string.IsNullOrWhiteSpace(Settings.Current.Hotkey)
+    private string HotkeyDisplayValue =>
+        string.IsNullOrWhiteSpace(Settings.Current.Hotkey)
             ? "None"
             : Settings.Current.Hotkey;
 
@@ -153,12 +152,42 @@
         return Task.CompletedTask;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _hotkeyInputModule = await JSRuntime.InvokeAsync<IJSObjectReference>("import", "./hotkey-inputs.js");
+        await _hotkeyInputModule.InvokeVoidAsync("initialize");
+    }
+
     public void Dispose()
     {
         statusTimer?.Dispose();
         Settings.SettingsChanged -= OnSettingsChanged;
         Hotkeys.StatusChanged -= OnHotkeyStatusChanged;
         Hotkeys.EmptySessionRequested -= OnEmptySessionRequested;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        if (_hotkeyInputModule is not null)
+        {
+            try
+            {
+                await _hotkeyInputModule.InvokeVoidAsync("reset");
+            }
+            catch (JSDisconnectedException)
+            {
+                // The WebView is already going away.
+            }
+
+            await _hotkeyInputModule.DisposeAsync();
+            _hotkeyInputModule = null;
+        }
     }
 
     private const int StatusPollIntervalMs = 2000;
@@ -270,7 +299,7 @@
         }
 
         isCapturingHotkey = true;
-        hotkeyHint = null;
+        _captureStatus = "Press a modifier and a key, e.g. Ctrl+Alt+E. Press Tab to leave without changing it, or Escape to cancel.";
         Hotkeys.SetCaptureActive(true);
         StateHasChanged();
     }
@@ -283,33 +312,42 @@
         }
 
         isCapturingHotkey = false;
+        _captureStatus = string.Empty;
         Hotkeys.SetCaptureActive(false);
         StateHasChanged();
     }
 
     private async Task CaptureHotkeyAsync(KeyboardEventArgs args)
     {
-        if (args.Code is "Escape" or "Tab")
+        if (args.Key == "Tab")
         {
-            EndHotkeyCapture();
             return;
         }
 
-        if (args.Code is "ControlLeft" or "ControlRight" or "AltLeft" or "AltRight"
-            or "ShiftLeft" or "ShiftRight" or "MetaLeft" or "MetaRight")
+        if (args.Key == "Escape" && !args.CtrlKey && !args.AltKey && !args.ShiftKey && !args.MetaKey)
         {
+            EndHotkeyCapture();
+            _captureStatus = "Hotkey unchanged.";
+            StateHasChanged();
+            return;
+        }
+
+        if (args.Key is "Control" or "Alt" or "Shift" or "Meta")
+        {
+            _captureStatus = "Hold the modifier and press one more key.";
+            StateHasChanged();
             return;
         }
 
         if (!GlobalHotkey.TryFormat(args.Code, args.Key, args.CtrlKey, args.AltKey, args.ShiftKey, args.MetaKey, out string shortcut))
         {
-            hotkeyHint = $"Could not interpret the key \"{args.Key}\". Try a letter, number or function key.";
+            _captureStatus = "Could not interpret the key. Try a letter, number or function key.";
             StateHasChanged();
             return;
         }
 
         await Settings.UpdateAsync(settings => settings.Hotkey = shortcut);
-        hotkeyHint = $"Global hotkey set to {shortcut} and saved.";
+        _captureStatus = $"Saved {shortcut}.";
         StateHasChanged();
     }
 }
